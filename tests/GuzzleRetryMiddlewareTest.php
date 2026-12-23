@@ -19,8 +19,8 @@ declare(strict_types=1);
 
 namespace GuzzleRetry;
 
-use Carbon\Carbon;
-use DateTime;
+ use DateTime;
+use DateTimeImmutable;
 use GuzzleHttp\Client;
 use GuzzleHttp\Exception\BadResponseException;
 use GuzzleHttp\Exception\ClientException;
@@ -342,8 +342,8 @@ class GuzzleRetryMiddlewareTest extends TestCase
     {
         $calculatedDelay = null;
 
-        $retryAfter = Carbon::now()
-            ->addSeconds(2)
+        $retryAfter = (new DateTimeImmutable())
+            ->modify('+2 seconds')
             ->format(GuzzleRetryMiddleware::DATE_FORMAT);
 
         $responses = [
@@ -1003,7 +1003,11 @@ class GuzzleRetryMiddlewareTest extends TestCase
         $calculatedDelay = null;
 
         $responses = [
-            new Response(429, ['Retry-After' => Carbon::now()->addSeconds(2)->format(DateTime::ISO8601)], 'Wait'),
+            new Response(
+                429,
+                ['Retry-After' => (new DateTimeImmutable())->modify('+2 seconds')->format(DateTime::ISO8601)],
+                'Wait'
+            ),
             new Response(200, [], 'Good')
         ];
 
