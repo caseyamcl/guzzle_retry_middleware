@@ -344,7 +344,7 @@ class GuzzleRetryMiddlewareTest extends TestCase
 
         $retryAfter = (new DateTimeImmutable())
             ->modify('+2 seconds')
-            ->format(GuzzleRetryMiddleware::DATE_FORMAT);
+            ->format(GuzzleRetryMiddleware::RETRY_AFTER_DATE_FORMAT);
 
         $responses = [
             new Response(429, ['Retry-After' => $retryAfter], 'Wait'),

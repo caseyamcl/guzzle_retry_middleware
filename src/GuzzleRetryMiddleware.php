@@ -48,13 +48,13 @@ use function is_callable;
 class GuzzleRetryMiddleware
 {
     // HTTP date format
-    public const DATE_FORMAT = 'D, d M Y H:i:s T';
+    public const RETRY_AFTER_DATE_FORMAT = 'D, d M Y H:i:s T';
 
     // Default retry counter (off by default; set 'expose_retry_header' to true in the options)
     public const RETRY_HEADER = 'X-Retry-Counter';
 
     // Default remote retry-after header
-    public const RETRY_AFTER_HEADER = 'Retry-After';
+    public const RETRY_AFTER_HEADER_NAME = 'Retry-After';
 
     // Default HTTP methods to retry (all)
     public const REQUEST_METHODS_ALL = '*';
@@ -98,10 +98,10 @@ class GuzzleRetryMiddleware
         'retry_header'                     => self::RETRY_HEADER,
 
         // The retry after header key
-        'retry_after_header'               => self::RETRY_AFTER_HEADER,
+        'retry_after_header'               => self::RETRY_AFTER_HEADER_NAME,
 
         // Date format
-        'retry_after_date_format'          => self::DATE_FORMAT,
+        'retry_after_date_format'          => self::RETRY_AFTER_DATE_FORMAT,
 
         // Request method
         'retry_on_methods'                 => self::REQUEST_METHODS_ALL,
@@ -282,7 +282,7 @@ class GuzzleRetryMiddleware
         ?ResponseInterface $response = null
     ): bool {
         $statuses = array_map('intval', (array) $options['retry_on_status']);
-        $hasRetryAfterHeader = $response && $response->hasHeader('Retry-After');
+        $hasRetryAfterHeader = $response && $response->hasHeader(self::RETRY_AFTER_HEADER_NAME);
 
         // Abort if next request time would be greater than the time
         if ((int) $options['give_up_after_secs'] > 0) {
@@ -482,13 +482,16 @@ class GuzzleRetryMiddleware
      * @param string $dateFormat
      * @return float|null  The number of seconds to wait, or NULL if unsuccessful (invalid header)
      */
-    protected function deriveTimeoutFromHeader(string $headerValue, string $dateFormat = self::DATE_FORMAT): ?float
+    protected function deriveTimeoutFromHeader(string $headerValue, string $dateFormat = self::RETRY_AFTER_DATE_FORMAT): ?float
     {
         // The timeout will either be a number of seconds (int) or an HTTP-formatted date
         if (is_numeric($headerValue)) {
             $secs = (float) $headerValue;
             return (! is_finite($secs) || $secs < 0) ? null : (float) $headerValue;
-        } elseif ($date = DateTime::createFromFormat($dateFormat ?: self::DATE_FORMAT, trim($headerValue))) {
+        } elseif ($date = DateTime::createFromFormat(
+            $dateFormat ?: self::RETRY_AFTER_DATE_FORMAT,
+            trim($headerValue)
+        )) {
             return (float) $date->format('U') - time();
         }
 
