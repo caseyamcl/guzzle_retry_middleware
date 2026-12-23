@@ -19,8 +19,10 @@ declare(strict_types=1);
 
 namespace GuzzleRetry;
 
+use ArrayObject;
 use Closure;
 use DateTime;
+use LogicException;
 use GuzzleHttp\Exception\BadResponseException;
 use GuzzleHttp\Exception\ConnectException;
 use GuzzleHttp\Exception\NetworkException;
@@ -47,6 +49,8 @@ use function is_callable;
  */
 class GuzzleRetryMiddleware
 {
+    private const INTERNAL_STATE_OPTION = '_guzzle_retry_middleware_state';
+
     // HTTP date format
     public const RETRY_AFTER_DATE_FORMAT = 'D, d M Y H:i:s T';
 
@@ -115,6 +119,8 @@ class GuzzleRetryMiddleware
      */
     private $nextHandler;
 
+    private string $instanceKey;
+
     /**
      * Provides a closure that can be pushed onto the handler stack
      *
@@ -140,6 +146,7 @@ class GuzzleRetryMiddleware
     final public function __construct(callable $nextHandler, array $runtimeDefaultOptions = [])
     {
         $this->nextHandler = $nextHandler;
+        $this->instanceKey = (string) spl_object_id($this);
         $this->defaultOptions = array_replace($this->defaultOptions, $runtimeDefaultOptions);
     }
 
@@ -150,8 +157,22 @@ class GuzzleRetryMiddleware
      */
     public function __invoke(RequestInterface $request, array $runtimeOptions): Promise
     {
-        // Combine options with defaults specified by this middleware
-        $options = array_replace($this->defaultOptions, $runtimeOptions);
+        $state = $runtimeOptions[self::INTERNAL_STATE_OPTION] ?? new ArrayObject();
+        unset($runtimeOptions[self::INTERNAL_STATE_OPTION]);
+
+        if (! $state instanceof ArrayObject) {
+            $state = new ArrayObject();
+        }
+
+        if ($state->offsetExists($this->instanceKey)) {
+            $instanceState = $state[$this->instanceKey];
+            $options = $instanceState['options'];
+            $forwardOptions = $instanceState['forward_options'];
+        } else {
+            // Combine options with defaults specified by this middleware
+            $options = array_replace($this->defaultOptions, $runtimeOptions);
+            $forwardOptions = $runtimeOptions;
+        }
 
         // Set the retry counter if not already set
         if (! isset($options['retry_count'])) {
@@ -169,8 +190,15 @@ class GuzzleRetryMiddleware
             $options['request_timestamp'] = time() + $delay;
         }
 
+        $state[$this->instanceKey] = [
+            'options' => $options,
+            'forward_options' => $forwardOptions
+        ];
+        $options[self::INTERNAL_STATE_OPTION] = $state;
+        $forwardOptions[self::INTERNAL_STATE_OPTION] = $state;
+
         $next = $this->nextHandler;
-        return $next($request, $options)
+        return $next($request, $forwardOptions)
             ->then(
                 $this->onFulfilled($request, $options),
                 $this->onRejected($request, $options)
@@ -303,7 +331,14 @@ class GuzzleRetryMiddleware
 
             // Has 'should_retry_callback' option?
             case $options['should_retry_callback']:
-                return (bool) call_user_func($options['should_retry_callback'], $options, $response, $request);
+                $callbackOptions = $options;
+                unset($callbackOptions[self::INTERNAL_STATE_OPTION]);
+                return (bool) call_user_func(
+                    $options['should_retry_callback'],
+                    $callbackOptions,
+                    $response,
+                    $request
+                );
 
             // No Retry-After header, and it is required?  Give up!
             // (note: this must be after the 'should_retry_callback' case)
@@ -351,6 +386,10 @@ class GuzzleRetryMiddleware
         ?ResponseInterface $response = null,
         ?Throwable $exception = null
     ): Promise {
+        /** @var ArrayObject<string,array{options:array<string,mixed>,forward_options:array<string,mixed>}> $state */
+        $state = $options[self::INTERNAL_STATE_OPTION];
+        unset($options[self::INTERNAL_STATE_OPTION]);
+
         // Increment the retry count
         ++$options['retry_count'];
 
@@ -363,6 +402,7 @@ class GuzzleRetryMiddleware
 
         // Callback?
         if ($options['on_retry_callback']) {
+            $optionsBeforeCallback = $options;
             call_user_func_array(
                 $options['on_retry_callback'],
                 [
@@ -374,10 +414,101 @@ class GuzzleRetryMiddleware
                     $exception
                 ]
             );
+
+            $instanceState = $this->getInstanceState($state);
+            $instanceState['forward_options'] = $this->mergeCallbackOptions(
+                $instanceState['forward_options'],
+                $optionsBeforeCallback,
+                $options
+            );
+        } else {
+            $instanceState = $this->getInstanceState($state);
         }
+
+        $instanceState['forward_options'] = $this->mergeDelayOption($instanceState['forward_options'], $options);
+        $instanceState['options'] = $options;
+        $state[$this->instanceKey] = $instanceState;
+        $options[self::INTERNAL_STATE_OPTION] = $state;
 
         // Return
         return $this($request, $options);
+    }
+
+    /**
+     * Apply callback changes to request options without forwarding this middleware's retry configuration.
+     *
+     * @param array<string,mixed> $forwardOptions
+     * @param array<string,mixed> $beforeCallback
+     * @param array<string,mixed> $afterCallback
+     * @return array<string,mixed>
+     */
+    private function mergeCallbackOptions(array $forwardOptions, array $beforeCallback, array $afterCallback): array
+    {
+        $middlewareOptions = array_keys($this->defaultOptions);
+        $middlewareOptions[] = 'retry_count';
+        $middlewareOptions[] = 'request_timestamp';
+        $middlewareOptions[] = 'first_request_timestamp';
+
+        foreach ($beforeCallback as $name => $value) {
+            if (in_array($name, $middlewareOptions, true)) {
+                continue;
+            }
+
+            if (! array_key_exists($name, $afterCallback)) {
+                unset($forwardOptions[$name]);
+            } elseif ($afterCallback[$name] !== $value) {
+                $forwardOptions[$name] = $afterCallback[$name];
+            }
+        }
+
+        foreach ($afterCallback as $name => $value) {
+            if (! array_key_exists($name, $beforeCallback) && ! in_array($name, $middlewareOptions, true)) {
+                $forwardOptions[$name] = $value;
+            }
+        }
+
+        return $forwardOptions;
+    }
+
+    /**
+     * @param ArrayObject<string,mixed> $state
+     * @return array{options:array<string,mixed>,forward_options:array<string,mixed>}
+     */
+    private function getInstanceState(ArrayObject $state): array
+    {
+        if (! $state->offsetExists($this->instanceKey)) {
+            throw new LogicException('Retry middleware state is missing or invalid.');
+        }
+
+        $instanceState = $state->offsetGet($this->instanceKey);
+
+        if (
+            ! is_array($instanceState)
+            || ! isset($instanceState['options'])
+            || ! is_array($instanceState['options'])
+            || ! isset($instanceState['forward_options'])
+            || ! is_array($instanceState['forward_options'])
+        ) {
+            throw new LogicException('Retry middleware state is missing or invalid.');
+        }
+
+        return $instanceState;
+    }
+
+    /**
+     * @param array<string,mixed> $forwardOptions
+     * @param array<string,mixed> $options
+     * @return array<string,mixed>
+     */
+    private function mergeDelayOption(array $forwardOptions, array $options): array
+    {
+        if (array_key_exists('delay', $options)) {
+            $forwardOptions['delay'] = $options['delay'];
+        } else {
+            unset($forwardOptions['delay']);
+        }
+
+        return $forwardOptions;
     }
 
     /**
@@ -482,16 +613,20 @@ class GuzzleRetryMiddleware
      * @param string $dateFormat
      * @return float|null  The number of seconds to wait, or NULL if unsuccessful (invalid header)
      */
-    protected function deriveTimeoutFromHeader(string $headerValue, string $dateFormat = self::RETRY_AFTER_DATE_FORMAT): ?float
-    {
+    protected function deriveTimeoutFromHeader(
+        string $headerValue,
+        string $dateFormat = self::RETRY_AFTER_DATE_FORMAT
+    ): ?float {
         // The timeout will either be a number of seconds (int) or an HTTP-formatted date
         if (is_numeric($headerValue)) {
             $secs = (float) $headerValue;
             return (! is_finite($secs) || $secs < 0) ? null : (float) $headerValue;
-        } elseif ($date = DateTime::createFromFormat(
-            $dateFormat ?: self::RETRY_AFTER_DATE_FORMAT,
-            trim($headerValue)
-        )) {
+        } elseif (
+            $date = DateTime::createFromFormat(
+                $dateFormat ?: self::RETRY_AFTER_DATE_FORMAT,
+                trim($headerValue)
+            )
+        ) {
             return (float) $date->format('U') - time();
         }
 

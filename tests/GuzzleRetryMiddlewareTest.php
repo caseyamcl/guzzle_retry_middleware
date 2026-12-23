@@ -1127,4 +1127,236 @@ class GuzzleRetryMiddlewareTest extends TestCase
 
         $this->assertEquals('Good', (string) $response->getBody());
     }
+
+    /**
+     * @dataProvider providerForStackedMiddlewareKeepsItsOwnRules
+     * @param array<int,array<string,mixed>> $middlewareOptions
+     */
+    public function testStackedMiddlewareKeepsItsOwnRules(
+        string $method,
+        int $statusCode,
+        bool $shouldRetry,
+        array $middlewareOptions
+    ): void {
+        $retryCounts = [0, 0];
+        $responses = [
+            new Response($statusCode, [], 'Initial response'),
+            new Response(200, [], 'Retried response')
+        ];
+        $stack = HandlerStack::create(new MockHandler($responses));
+
+        foreach ($middlewareOptions as $index => $options) {
+            $options['on_retry_callback'] = function () use (&$retryCounts, $index): void {
+                ++$retryCounts[$index];
+            };
+            $stack->push(GuzzleRetryMiddleware::factory($options));
+        }
+
+        $client = new Client(['handler' => $stack, 'http_errors' => false]);
+        $response = $client->request($method, '/');
+
+        $this->assertSame($shouldRetry ? 200 : $statusCode, $response->getStatusCode());
+        $this->assertSame($shouldRetry ? 1 : 0, array_sum($retryCounts));
+    }
+
+    /**
+     * @return array<int,array{string,int,bool,array<int,array<string,mixed>>}>
+     */
+    public function providerForStackedMiddlewareKeepsItsOwnRules(): array
+    {
+        $rateLimitPolicy = [
+            'retry_on_status' => [429],
+            'retry_on_methods' => '*',
+            'max_retry_attempts' => 1,
+            'default_retry_multiplier' => 0
+        ];
+        $serverErrorPolicy = [
+            'retry_on_status' => [500, 503, 504],
+            'retry_on_methods' => ['GET'],
+            'max_retry_attempts' => 1,
+            'default_retry_multiplier' => 0
+        ];
+        $middlewareOrders = [
+            [$rateLimitPolicy, $serverErrorPolicy],
+            [$serverErrorPolicy, $rateLimitPolicy]
+        ];
+        $cases = [
+            ['GET', 429, true],
+            ['POST', 429, true],
+            ['GET', 500, true],
+            ['GET', 503, true],
+            ['GET', 504, true],
+            ['POST', 500, false]
+        ];
+        $data = [];
+
+        foreach ($middlewareOrders as $middlewareOptions) {
+            foreach ($cases as [$method, $statusCode, $shouldRetry]) {
+                $data[] = [$method, $statusCode, $shouldRetry, $middlewareOptions];
+            }
+        }
+
+        return $data;
+    }
+
+    public function testStackedMiddlewareKeepIndependentRetryLimits(): void
+    {
+        $retryCounts = [0, 0];
+        $responses = [
+            new Response(429),
+            new Response(429),
+            new Response(429),
+            new Response(429),
+            new Response(200)
+        ];
+        $stack = HandlerStack::create(new MockHandler($responses));
+        $stack->push(GuzzleRetryMiddleware::factory([
+            'retry_on_status' => [429],
+            'max_retry_attempts' => 3,
+            'default_retry_multiplier' => 0,
+            'on_retry_callback' => function () use (&$retryCounts): void {
+                ++$retryCounts[0];
+            }
+        ]));
+        $stack->push(GuzzleRetryMiddleware::factory([
+            'retry_on_status' => [429],
+            'max_retry_attempts' => 1,
+            'default_retry_multiplier' => 0,
+            'on_retry_callback' => function () use (&$retryCounts): void {
+                ++$retryCounts[1];
+            }
+        ]));
+
+        $client = new Client(['handler' => $stack, 'http_errors' => false]);
+        $response = $client->request('GET', '/');
+
+        $this->assertSame(200, $response->getStatusCode());
+        $this->assertSame([3, 1], $retryCounts);
+    }
+
+    public function testClientAndRequestOptionsOverrideEachMiddlewareConfiguration(): void
+    {
+        $responses = [
+            new Response(503),
+            new Response(200),
+            new Response(504),
+            new Response(200)
+        ];
+        $stack = HandlerStack::create(new MockHandler($responses));
+        $stack->push(GuzzleRetryMiddleware::factory([
+            'retry_on_status' => [429],
+            'default_retry_multiplier' => 0
+        ]));
+        $stack->push(GuzzleRetryMiddleware::factory([
+            'retry_on_status' => [500],
+            'default_retry_multiplier' => 0
+        ]));
+
+        $client = new Client([
+            'handler' => $stack,
+            'http_errors' => false,
+            'retry_on_status' => [503]
+        ]);
+        $clientResponse = $client->request('GET', '/client-option');
+        $requestResponse = $client->request('GET', '/request-option', ['retry_on_status' => [504]]);
+
+        $this->assertSame(200, $clientResponse->getStatusCode());
+        $this->assertSame(200, $requestResponse->getStatusCode());
+    }
+
+    public function testRetryCallbackChangesStayLocalToTheirMiddleware(): void
+    {
+        $retryCounts = [0, 0];
+        $responses = [
+            new Response(429),
+            new Response(503),
+            new Response(200)
+        ];
+        $stack = HandlerStack::create(new MockHandler($responses));
+        $stack->push(GuzzleRetryMiddleware::factory([
+            'retry_on_status' => [429],
+            'default_retry_multiplier' => 0,
+            'on_retry_callback' => function ($count, $delay, &$request, &$options) use (&$retryCounts): void {
+                ++$retryCounts[0];
+                $options['retry_on_status'] = [503];
+            }
+        ]));
+        $stack->push(GuzzleRetryMiddleware::factory([
+            'retry_on_status' => [500],
+            'default_retry_multiplier' => 0,
+            'on_retry_callback' => function () use (&$retryCounts): void {
+                ++$retryCounts[1];
+            }
+        ]));
+
+        $client = new Client(['handler' => $stack, 'http_errors' => false]);
+        $response = $client->request('GET', '/');
+
+        $this->assertSame(200, $response->getStatusCode());
+        $this->assertSame([2, 0], $retryCounts);
+    }
+
+    public function testRejectedRequestUsesTheMatchingMiddlewarePolicy(): void
+    {
+        $retryCounts = [0, 0];
+        $stack = HandlerStack::create(new MockHandler([
+            new ConnectException('timeout', new Request('GET', '/')),
+            new Response(200)
+        ]));
+        $stack->push(GuzzleRetryMiddleware::factory([
+            'retry_on_timeout' => true,
+            'max_retry_attempts' => 1,
+            'default_retry_multiplier' => 0,
+            'on_retry_callback' => function () use (&$retryCounts): void {
+                ++$retryCounts[0];
+            }
+        ]));
+        $stack->push(GuzzleRetryMiddleware::factory([
+            'retry_on_timeout' => false,
+            'max_retry_attempts' => 1,
+            'default_retry_multiplier' => 0,
+            'on_retry_callback' => function () use (&$retryCounts): void {
+                ++$retryCounts[1];
+            }
+        ]));
+
+        $client = new Client(['handler' => $stack, 'http_errors' => false]);
+        $response = $client->request('GET', '/');
+
+        $this->assertSame(200, $response->getStatusCode());
+        $this->assertSame([1, 0], $retryCounts);
+    }
+
+    public function testConcurrentRequestsKeepRetryStateSeparate(): void
+    {
+        $retryCounts = [0, 0];
+        $stack = HandlerStack::create(new MockHandler([
+            new Response(429),
+            new Response(200),
+            new Response(500),
+            new Response(200)
+        ]));
+        $stack->push(GuzzleRetryMiddleware::factory([
+            'retry_on_status' => [429],
+            'default_retry_multiplier' => 0,
+            'on_retry_callback' => function () use (&$retryCounts): void {
+                ++$retryCounts[0];
+            }
+        ]));
+        $stack->push(GuzzleRetryMiddleware::factory([
+            'retry_on_status' => [500],
+            'default_retry_multiplier' => 0,
+            'on_retry_callback' => function () use (&$retryCounts): void {
+                ++$retryCounts[1];
+            }
+        ]));
+
+        $client = new Client(['handler' => $stack, 'http_errors' => false]);
+        $rateLimitPromise = $client->requestAsync('GET', '/rate-limit');
+        $serverErrorPromise = $client->requestAsync('GET', '/server-error');
+
+        $this->assertSame(200, $rateLimitPromise->wait()->getStatusCode());
+        $this->assertSame(200, $serverErrorPromise->wait()->getStatusCode());
+        $this->assertSame([1, 1], $retryCounts);
+    }
 }
