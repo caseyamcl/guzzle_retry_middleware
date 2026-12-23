@@ -6,11 +6,15 @@ Updates should follow the [Keep a CHANGELOG](http://keepachangelog.com/) princip
 
 ## UNRELEASED
 ### Changed
-- Default `max_allowable_timeout_secs` is now 300 seconds
+- Default `max_allowable_timeout_secs` is now 300 seconds (five minutes)
+- Default `give_up_after_secs` is now 1800 seconds (30 minutes)
 - Code cleanup, modernization
 - Pin `guzzlehttp/guzzle` to known secure releases
 ### Removed
 - Dev dependency on `nesbot/carbon` library (security vulnerability breaks builds for older PHP versions)
+## Fixed
+- BEHAVIOR CHANGE: When `default_retry_multiplier` was a callback, it ran twice on every request, regardless of 
+  whether the request was retried or not.
 
 ## [3.0] - 2026-08-02
 ### Added

@@ -56,6 +56,7 @@ class GuzzleRetryMiddleware
     // Default remote retry-after header
     public const RETRY_AFTER_HEADER = 'Retry-After';
 
+    // Default HTTP methods to retry (all)
     public const REQUEST_METHODS_ALL = '*';
 
     /**
@@ -76,7 +77,7 @@ class GuzzleRetryMiddleware
         'max_allowable_timeout_secs'       => 300,
 
         // Give up after seconds
-        'give_up_after_secs'               => null,
+        'give_up_after_secs'               => 1800,
 
         // Set this to TRUE to retry only if the HTTP Retry-After header is specified
         'retry_only_if_retry_after_header' => false,
@@ -134,23 +135,23 @@ class GuzzleRetryMiddleware
      * GuzzleRetryMiddleware constructor.
      *
      * @param callable $nextHandler
-     * @param array<string,mixed> $defaultOptions
+     * @param array<string,mixed> $runtimeDefaultOptions
      */
-    final public function __construct(callable $nextHandler, array $defaultOptions = [])
+    final public function __construct(callable $nextHandler, array $runtimeDefaultOptions = [])
     {
         $this->nextHandler = $nextHandler;
-        $this->defaultOptions = array_replace($this->defaultOptions, $defaultOptions);
+        $this->defaultOptions = array_replace($this->defaultOptions, $runtimeDefaultOptions);
     }
 
     /**
      * @param RequestInterface $request
-     * @param array<string,mixed> $options
+     * @param array<string,mixed> $runtimeOptions
      * @return Promise
      */
-    public function __invoke(RequestInterface $request, array $options): Promise
+    public function __invoke(RequestInterface $request, array $runtimeOptions): Promise
     {
         // Combine options with defaults specified by this middleware
-        $options = array_replace($this->defaultOptions, $options);
+        $options = array_replace($this->defaultOptions, $runtimeOptions);
 
         // Set the retry counter if not already set
         if (! isset($options['retry_count'])) {
@@ -285,7 +286,7 @@ class GuzzleRetryMiddleware
 
         // Abort if next request time would be greater than the time
         if ((int) $options['give_up_after_secs'] > 0) {
-            $delayTimeout = ($this->determineDelayTimeout($options, $response));
+            $delayTimeout = ($this->determineDelayTimeout($options, $response, false));
             $nextRequestTime = (float) $options['first_request_timestamp'] + $delayTimeout;
             $giveUpAfterTime = (float) $options['first_request_timestamp'] + $options['give_up_after_secs'];
             if ($nextRequestTime > $giveUpAfterTime) {
@@ -401,19 +402,25 @@ class GuzzleRetryMiddleware
      *
      * @param array<string,mixed> $options
      * @param ResponseInterface|null $response
+     * @param bool $runRetryMultiplierCallback
      * @return float  The delay timeout, in seconds
      */
-    protected function determineDelayTimeout(array $options, ?ResponseInterface $response = null): float
-    {
+    protected function determineDelayTimeout(
+        array $options,
+        ?ResponseInterface $response = null,
+        bool $runRetryMultiplierCallback = true
+    ): float {
         $timeoutDerivedFromServer = false;
 
         // If 'default_retry_multiplier' option is callable, call it to determine the default timeout...
-        if (is_callable($options['default_retry_multiplier'])) {
+        if (is_callable($options['default_retry_multiplier']) && $runRetryMultiplierCallback) {
             $defaultDelayTimeout = (float) call_user_func(
                 $options['default_retry_multiplier'],
                 $options['retry_count'],
                 $response
             );
+        } elseif (! is_numeric($options['default_retry_multiplier'])) {
+            $defaultDelayTimeout = 0;
         } else { // ...or if it is a numeric value (default), use that.
             $defaultDelayTimeout = (float) $options['default_retry_multiplier'] * $options['retry_count'];
         }
@@ -442,9 +449,9 @@ class GuzzleRetryMiddleware
         }
 
         // If 'give_up_after_secs' is set, account for it in determining the timeout
-        if ($options['give_up_after_secs'] && ! $timeoutDerivedFromServer) {
+        if (! is_null($options['give_up_after_secs']) && ! $timeoutDerivedFromServer) {
             $giveUpAfterSecs = abs((float) $options['give_up_after_secs']);
-            $timeSinceFirstReq =  $options['request_timestamp'] - $options['first_request_timestamp'];
+            $timeSinceFirstReq = $options['request_timestamp'] - $options['first_request_timestamp'];
             $timeout = min($timeout, ($giveUpAfterSecs - $timeSinceFirstReq));
         }
 
