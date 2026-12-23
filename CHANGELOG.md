@@ -5,7 +5,10 @@ All Notable changes to `guzzle_retry_middleware` will be documented in this file
 Updates should follow the [Keep a CHANGELOG](http://keepachangelog.com/) principles.
 
 ## UNRELEASED
+### Added
+- New `retry_on_connection_issue` option for retrying connection and network exceptions
 ### Changed
+- `retry_on_timeout` is retained as a deprecated alias; both options enable retries for all connection and network exceptions
 - Default `max_allowable_timeout_secs` is now 300 seconds (five minutes)
 - Default `give_up_after_secs` is now 1800 seconds (30 minutes)
 - Code cleanup, modernization

@@ -877,24 +877,101 @@ class GuzzleRetryMiddlewareTest extends TestCase
     }
 
     /**
-     * The only use-case that exists for connect exceptions is timeouts
+     * @dataProvider connectionIssueRetryConfigurationProvider
+     * @param class-string<ConnectException|NetworkException> $exceptionClass
+     * @param array<string,mixed> $middlewareOptions
+     * @param array<string,mixed> $requestOptions
      */
-    public function testNonTimeoutConnectExceptionIsNotRetried(): void
-    {
-        $this->expectException(ConnectException::class);
-        $this->expectExceptionMessage('Non-timeout issue');
-
-        // Send a connect timeout (cURL error 28) then a good response
+    public function testConnectionIssueRetryConfiguration(
+        string $exceptionClass,
+        array $middlewareOptions,
+        array $requestOptions,
+        bool $retryShouldOccur
+    ): void {
         $responses = [
-            new ConnectException('Non-timeout issue', new Request('get', '/')),
+            new $exceptionClass('Non-timeout connection issue', new Request('GET', '/')),
             new Response(200, [], 'Good')
         ];
 
         $stack = HandlerStack::create(new MockHandler($responses));
-        $stack->push(GuzzleRetryMiddleware::factory(['retry_on_connect_timeout' => true])); // DISABLE connect timeout
+        $stack->push(GuzzleRetryMiddleware::factory($middlewareOptions));
 
         $client = new Client(['handler' => $stack]);
-        $client->get('/');
+
+        try {
+            $response = $client->get('/', $requestOptions);
+        } catch (TransferException $exception) {
+            $this->assertFalse($retryShouldOccur);
+            $this->assertInstanceOf($exceptionClass, $exception);
+            return;
+        }
+
+        $this->assertTrue($retryShouldOccur);
+        $this->assertSame(200, $response->getStatusCode());
+    }
+
+    /**
+     * @return array<string,array{class-string<ConnectException|NetworkException>,array<string,mixed>,array<string,mixed>,bool}>
+     */
+    public function connectionIssueRetryConfigurationProvider(): array
+    {
+        return [
+            'disabled by default' => [ConnectException::class, [], [], false],
+            'new option retries connect exceptions' => [
+                ConnectException::class,
+                ['retry_on_connection_issue' => true],
+                [],
+                true
+            ],
+            'new option retries network exceptions' => [
+                NetworkException::class,
+                ['retry_on_connection_issue' => true],
+                [],
+                true
+            ],
+            'legacy option remains supported' => [
+                ConnectException::class,
+                ['retry_on_timeout' => true],
+                [],
+                true
+            ],
+            'legacy true is not disabled by new option false' => [
+                NetworkException::class,
+                ['retry_on_timeout' => true, 'retry_on_connection_issue' => false],
+                [],
+                true
+            ],
+            'request option enables retries' => [
+                NetworkException::class,
+                [],
+                ['retry_on_connection_issue' => true],
+                true
+            ],
+            'request option disables retries' => [
+                ConnectException::class,
+                ['retry_on_connection_issue' => true],
+                ['retry_on_connection_issue' => false],
+                false
+            ],
+            'retry enabled guard is respected' => [
+                NetworkException::class,
+                ['retry_on_connection_issue' => true],
+                ['retry_enabled' => false],
+                false
+            ],
+            'retry limit guard is respected' => [
+                ConnectException::class,
+                ['retry_on_connection_issue' => true, 'max_retry_attempts' => 0],
+                [],
+                false
+            ],
+            'method guard is respected' => [
+                NetworkException::class,
+                ['retry_on_connection_issue' => true, 'retry_on_methods' => ['POST']],
+                [],
+                false
+            ]
+        ];
     }
 
     /**
