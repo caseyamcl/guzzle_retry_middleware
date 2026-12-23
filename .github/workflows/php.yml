@@ -28,7 +28,11 @@ jobs:
           path: ${{ steps.composer-cache.outputs.dir }}
           key: ${{ matrix.php }}-composer-${{ hashFiles('**/composer.lock') }}
           restore-keys: ${{ matrix.php }}-composer-
+      - name: Install lowest dependencies
+        if: matrix.php == '7.4' || matrix.php == '8.0'
+        run: composer update --prefer-lowest --prefer-stable --prefer-dist --no-progress --no-suggest
       - name: Install dependencies
+        if: matrix.php != '7.4' && matrix.php != '8.0'
         run: composer install --prefer-dist --no-progress --no-suggest
       - name: Run PHPStan
         run: composer phpstan
