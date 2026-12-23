@@ -10,11 +10,13 @@ Updates should follow the [Keep a CHANGELOG](http://keepachangelog.com/) princip
 - Default `give_up_after_secs` is now 1800 seconds (30 minutes)
 - Code cleanup, modernization
 - Pin `guzzlehttp/guzzle` to known secure releases
+- Some constant and variable names for better clarity
 ### Removed
 - Dev dependency on `nesbot/carbon` library (security vulnerability breaks builds for older PHP versions)
 ## Fixed
 - BEHAVIOR CHANGE: When `default_retry_multiplier` was a callback, it ran twice on every request, regardless of 
   whether the request was retried or not.
+- Actually check the HTTP response header when using a custom `Retry-After` header name. 
 
 ## [3.0] - 2026-08-02
 ### Added
