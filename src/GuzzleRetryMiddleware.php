@@ -3,7 +3,7 @@
 /**
  * Guzzle Retry Middleware Library
  *
- * @license http://opensource.org/licenses/MIT
+ * @license https://opensource.org/licenses/MIT
  * @link https://github.com/caseyamcl/guzzle_retry_middleware
  * @version 2.0
  * @package caseyamcl/guzzle_retry_middleware
@@ -24,6 +24,7 @@ use DateTime;
 use GuzzleHttp\Exception\BadResponseException;
 use GuzzleHttp\Exception\ConnectException;
 use GuzzleHttp\Exception\NetworkException;
+use GuzzleHttp\Promise\Create;
 use GuzzleHttp\Promise\Promise;
 use GuzzleHttp\Promise\PromiseInterface;
 use Psr\Http\Message\RequestInterface;
@@ -49,10 +50,10 @@ class GuzzleRetryMiddleware
     // HTTP date format
     public const DATE_FORMAT = 'D, d M Y H:i:s T';
 
-    // Default retry header (off by default; configurable)
+    // Default retry counter (off by default; set 'expose_retry_header' to true in the options)
     public const RETRY_HEADER = 'X-Retry-Counter';
 
-    // Default retry-after header
+    // Default remote retry-after header
     public const RETRY_AFTER_HEADER = 'Retry-After';
 
     public const REQUEST_METHODS_ALL = '*';
@@ -60,7 +61,7 @@ class GuzzleRetryMiddleware
     /**
      * @var array<string,mixed>
      */
-    private $defaultOptions = [
+    private array $defaultOptions = [
         // Retry enabled.  Toggle retry on or off per request
         'retry_enabled'                    => true,
 
@@ -72,7 +73,7 @@ class GuzzleRetryMiddleware
         'max_retry_attempts'               => 10,
 
         // Maximum allowable timeout seconds
-        'max_allowable_timeout_secs'       => null,
+        'max_allowable_timeout_secs'       => 300,
 
         // Give up after seconds
         'give_up_after_secs'               => null,
@@ -156,12 +157,14 @@ class GuzzleRetryMiddleware
             $options['retry_count'] = 0;
         }
 
+        // First request? Set default values...
         if ($options['retry_count'] === 0) {
             $options['request_timestamp'] = time();
             $options['first_request_timestamp'] = time();
-        } else {
-            $delay = (isset($options['delay']) && is_int($options['delay'])) ?
-                (int) ($options['delay'] / 1000) : 0;
+        } else { // ...or, set the request_timestamp
+            $delay = (isset($options['delay']) && is_int($options['delay']))
+                ? (int) ($options['delay'] / 1000)
+                : 0;
             $options['request_timestamp'] = time() + $delay;
         }
 
@@ -177,7 +180,7 @@ class GuzzleRetryMiddleware
      * No exceptions were thrown during processing
      *
      * Depending on where this middleware is in the stack, the response could still
-     * be unsuccessful (e.g. 429 or 503), so check to see if it should be retried
+     * be unsuccessful (e.g., 429 or 503), so check to see if it should be retried
      *
      * @param RequestInterface $request
      * @param array<string,mixed> $options
@@ -223,12 +226,12 @@ class GuzzleRetryMiddleware
             }
 
             // If made it here, then we have decided not to retry the request
-            return \GuzzleHttp\Promise\Create::rejectionFor($reason);
+            return Create::rejectionFor($reason);
         };
     }
 
     /**
-     * Decide whether to retry on connect exception
+     * Decide whether to retry on connection exception
      *
      * @param array<string,mixed> $options
      * @param RequestInterface $request
@@ -265,7 +268,7 @@ class GuzzleRetryMiddleware
      *
      * 1. The response status code against the status codes that should be retried
      * 2. The number of attempts made thus far for this request
-     * 3. If 'give_up_after_secs' option is set, time is still available
+     * 3. If the 'give_up_after_secs' option is set, time is still available
      *
      * @param array<string,mixed> $options
      * @param RequestInterface $request
@@ -277,7 +280,7 @@ class GuzzleRetryMiddleware
         RequestInterface $request,
         ?ResponseInterface $response = null
     ): bool {
-        $statuses = array_map('\intval', (array) $options['retry_on_status']);
+        $statuses = array_map('intval', (array) $options['retry_on_status']);
         $hasRetryAfterHeader = $response && $response->hasHeader('Retry-After');
 
         // Abort if next request time would be greater than the time
@@ -302,7 +305,7 @@ class GuzzleRetryMiddleware
                 return (bool) call_user_func($options['should_retry_callback'], $options, $response, $request);
 
             // No Retry-After header, and it is required?  Give up!
-            // (note: this has to be after the 'should_retry_callback' case)
+            // (note: this must be after the 'should_retry_callback' case)
             case (! $hasRetryAfterHeader && $options['retry_only_if_retry_after_header']):
                 return false;
 
@@ -398,13 +401,13 @@ class GuzzleRetryMiddleware
      *
      * @param array<string,mixed> $options
      * @param ResponseInterface|null $response
-     * @return float  Delay timeout, in seconds
+     * @return float  The delay timeout, in seconds
      */
     protected function determineDelayTimeout(array $options, ?ResponseInterface $response = null): float
     {
         $timeoutDerivedFromServer = false;
 
-        // If 'default_retry_multiplier' option is a callable, call it to determine the default timeout...
+        // If 'default_retry_multiplier' option is callable, call it to determine the default timeout...
         if (is_callable($options['default_retry_multiplier'])) {
             $defaultDelayTimeout = (float) call_user_func(
                 $options['default_retry_multiplier'],
@@ -476,7 +479,8 @@ class GuzzleRetryMiddleware
     {
         // The timeout will either be a number of seconds (int) or an HTTP-formatted date
         if (is_numeric($headerValue)) {
-            return (float) trim($headerValue);
+            $secs = (float) $headerValue;
+            return (! is_finite($secs) || $secs < 0) ? null : (float) $headerValue;
         } elseif ($date = DateTime::createFromFormat($dateFormat ?: self::DATE_FORMAT, trim($headerValue))) {
             return (float) $date->format('U') - time();
         }

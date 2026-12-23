@@ -4,6 +4,11 @@ All Notable changes to `guzzle_retry_middleware` will be documented in this file
 
 Updates should follow the [Keep a CHANGELOG](http://keepachangelog.com/) principles.
 
+## UNRELEASED
+### Changed
+- Default `max_allowable_timeout_secs` is now 300 seconds
+- Code cleanup, modernization
+
 ## [3.0] - 2026-08-02
 ### Added
 - Support for Guzzle 8
