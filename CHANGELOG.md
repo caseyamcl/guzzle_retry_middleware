@@ -4,7 +4,7 @@ All Notable changes to `guzzle_retry_middleware` will be documented in this file
 
 Updates should follow the [Keep a CHANGELOG](http://keepachangelog.com/) principles.
 
-## UNRELEASED
+## [3.1] - 2026-12-23
 ### Added
 - New `retry_on_connection_issue` option for retrying connection and network exceptions
 ### Changed
