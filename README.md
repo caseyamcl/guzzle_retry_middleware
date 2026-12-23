@@ -129,6 +129,28 @@ If you specify options in two or more places, the configuration is merged as fol
 1. Individual request options take precedence over Guzzle constructor options
 2. Guzzle constructor options take precedence over middleware constructor options.
 
+### Using multiple retry middleware instances
+
+Each retry middleware instance keeps its own configuration and retry limit. This makes it possible to define separate policies
+for different response codes or request methods:
+
+```php
+$stack->push(GuzzleRetryMiddleware::factory([
+    'retry_on_status' => [429]
+]));
+
+$stack->push(GuzzleRetryMiddleware::factory([
+    'retry_on_status' => [500, 503, 504],
+    'retry_on_methods' => ['GET']
+]));
+```
+
+Each policy can retry a matching response independently. The inner middleware handles a response first; if it retries, the outer
+middleware sees the response from that retry. Request-level and Guzzle client options still override each instance's defaults.
+
+If multiple instances expose their retry count as a response header, configure a distinct `retry_header` for each one to avoid
+one middleware replacing another's header.
+
 ### Setting maximum retry attempts
 
 This value should be an integer equal to or greater than 0.  Setting 0 or a negative

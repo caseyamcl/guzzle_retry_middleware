@@ -14,6 +14,7 @@ Updates should follow the [Keep a CHANGELOG](http://keepachangelog.com/) princip
 ### Removed
 - Dev dependency on `nesbot/carbon` library (security vulnerability breaks builds for older PHP versions)
 ## Fixed
+- Retry configuration and counters are now isolated between middleware instances
 - BEHAVIOR CHANGE: When `default_retry_multiplier` was a callback, it ran twice on every request, regardless of 
   whether the request was retried or not.
 - Actually check the HTTP response header when using a custom `Retry-After` header name. 
