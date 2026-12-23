@@ -43,7 +43,7 @@ Updates should follow the [Keep a CHANGELOG](http://keepachangelog.com/) princip
 - PHP 8.3 tests in GitHub builds
 
 ### Fixed
-- Ensure that no requests are sent after the `give_up_after_secs` expires, and fail quickly (thanks @rubentebogt)
+- Ensure that no requests are sent after the `give_up_after_secs` expires, and fail quickly (thanks @ruben9227)
 - Minor code syntax and comment fixes
 - Cleaned up this CHANGELOG a bit
 
