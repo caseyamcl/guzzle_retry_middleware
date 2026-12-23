@@ -8,6 +8,9 @@ Updates should follow the [Keep a CHANGELOG](http://keepachangelog.com/) princip
 ### Changed
 - Default `max_allowable_timeout_secs` is now 300 seconds
 - Code cleanup, modernization
+- Pin `guzzlehttp/guzzle` to known secure releases
+### Removed
+- Dev dependency on `nesbot/carbon` library (security vulnerability breaks builds for older PHP versions)
 
 ## [3.0] - 2026-08-02
 ### Added
@@ -46,8 +49,6 @@ Updates should follow the [Keep a CHANGELOG](http://keepachangelog.com/) princip
 ### Added
 - Include [`on_retry_callback` argument]() when triggered by `onRejected` (thanks @ViktorCollin)
 - PHP 8.3 tests in GitHub builds
-### Removed
-- Dev dependency on `nesbot/carbon` library (security vulnerability breaks builds for older PHP versions)
 
 ### Fixed
 - Ensure that no requests are sent after the `give_up_after_secs` expires, and fail quickly (thanks @ruben9227)
