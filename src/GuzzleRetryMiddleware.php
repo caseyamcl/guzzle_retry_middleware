@@ -92,7 +92,10 @@ class GuzzleRetryMiddleware
         // Callback to trigger before delay occurs (accepts count, delay, request, response, options)
         'on_retry_callback'                => null,
 
-        // Retry on connect timeout?
+        // Retry on connection issues?
+        'retry_on_connection_issue'       => false,
+
+        // Legacy option; kept for backwards compatibility
         'retry_on_timeout'                 => false,
 
         // Add the number of retries to an X-Header
@@ -269,7 +272,7 @@ class GuzzleRetryMiddleware
     protected function shouldRetryConnectException(array $options, RequestInterface $request): bool
     {
         return $options['retry_enabled']
-            && ($options['retry_on_timeout'] ?? false)
+            && (($options['retry_on_connection_issue'] ?? false) || ($options['retry_on_timeout'] ?? false))
             && $this->hasTimeAvailable($options) !== false
             && $this->countRemainingRetries($options) > 0
             && $this->ensureMethod($options, $request);

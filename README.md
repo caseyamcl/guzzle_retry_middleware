@@ -8,8 +8,8 @@
 [![Total Downloads][ico-downloads]][link-downloads]
 
 This is a [Guzzle v8](https://github.com/guzzle/guzzle) middleware library that implements automatic
-retry of requests when HTTP servers respond with `503` or `429` status codes. It can also be configured to retry requests 
-that timeout.
+retry of requests when HTTP servers respond with `503` or `429` status codes. It can also be configured to retry connection
+and network errors, including timeouts.
 
 > [!NOTE]
 > This version is only for Guzzle v8.x and above.
@@ -27,7 +27,7 @@ Features, at-a-glance:
 - Automatically retries HTTP requests when a server responds with a 429 or 503 status (or any HTTP status code; this is configurable)
 - Sets a retry delay based on the `Retry-After` HTTP header, if it is sent, or automatically backs off exponentially if
   no `Retry-After` header is sent (also configurable)
-- Optionally retries requests that time out (via the `connect_timeout` or `timeout` options)
+- Optionally retries connection and network errors, including timeouts and connection resets
 - Set an optional callback when a retry occurs (useful for logging/reporting)
 - Specify a maximum number of retry attempts before giving up (default: 10)
 - Near-100% test coverage, good inline documentation, and PSR-12 compliant
@@ -81,7 +81,8 @@ The following options are available:
 | `retry_on_status`                  | array<int>        | 503, 429           | The response status codes that will trigger a retry                                                                              |
 | `default_retry_multiplier`         | float or callable | 1.5                | Value to multiply the number of requests by if `RetryAfter` not supplied (see [below](#setting-default-retry-delay) for details) | 
 | `on_retry_callback`                | callable          | null               | Optional callback to call before a retry occurs                                                                                  |
-| `retry_on_timeout`                 | boolean           | false              | Set to TRUE if you wish to retry requests that throw a ConnectException such as a timeout or 'connection refused'                |
+| `retry_on_connection_issue`        | boolean           | false              | Retry requests that throw a `ConnectException` or `NetworkException`, including timeouts and other connection failures             |
+| `retry_on_timeout`                 | boolean           | false              | Deprecated alias for `retry_on_connection_issue`; enabling it also retries all connection and network errors                      |
 | `expose_retry_header`              | boolean           | false              | Set to TRUE if you wish to expose the number of retries as a header on the response object                                       |
 | `retry_header`                     | string            | X-Retry-Counter    | The header key to use for the retry counter (if you need it)                                                                     |
 | `retry_after_header`               | string            | Retry-After        | The remote server header key to look for information about how long to wait until retrying the request.                          |
@@ -251,25 +252,31 @@ $response = $client->get('/some-path', [
 ]);
 ```
 
-### Retrying requests that timeout
+### Retrying connection and network errors
 
-You can configure this middleware to retry requests that timeout.  Simply set the `retry_on_timeout` option to `true`:
+Set `retry_on_connection_issue` to `true` to retry connection and network exceptions, including timeouts, connection resets,
+and other connection failures:
 
 ```php
 
-// Retry this request if it times out:
+// Retry this request if a connection or network error occurs:
 $response = $client->get('/some-path', [
-    'retry_on_timeout' => true,    // Set the retry middleware to retry when the connection or response times out
-    'connect_timeout'  => 20,     // This is a built-in Guzzle option
-    'timeout'          => 50      // This is also a built-in Guzzle option
+    'retry_on_connection_issue' => true,
+    'connect_timeout'           => 20,     // Connection establishment timeout; this is a built-in Guzzle option
+    'timeout'                   => 50      // Full request round-trip timeout; this is also a built-in Guzzle option
 ]);
 
 // You can also set these as defaults for every request:
-$guzzle = new \GuzzleHttp\Client(['retry_on_timeout' => true, 'connect_timeout' => 20]);
+$guzzle = new \GuzzleHttp\Client(['retry_on_connection_issue' => true, 'connect_timeout' => 20]);
 $response = $guzzle->get('https://example.org');
 ```
 
-As of version 2.12.0, this works for connection reset responses sent by the server (Curl error 104).
+The legacy `retry_on_timeout` option is retained for compatibility, but its name is misleading: it has the same behavior as
+`retry_on_connection_issue`. Either option enables retries for both `ConnectException` and `NetworkException`; setting one to
+`false` does not cancel the other if it is `true`. This middleware does not distinguish timeout exceptions from other connection
+failures.
+
+As of version 2.12.0, connection resets sent by the server (Curl error 104) can also be retried.
 
 ### On-Retry callback
 
