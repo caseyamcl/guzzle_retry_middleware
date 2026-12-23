@@ -573,7 +573,7 @@ class GuzzleRetryMiddlewareTest extends TestCase
 
         $stack = HandlerStack::create(new MockHandler($responses));
         $stack->push(GuzzleRetryMiddleware::factory([
-            'default_retry_multiplier' => function ($num) use (&$programmedDelays) {
+            'default_retry_multiplier' => function (int $num) use (&$programmedDelays) {
                 return $programmedDelays[$num - 1];
             },
             'on_retry_callback' => function ($numRetries, $delay) use (&$actualDelays) {
@@ -961,7 +961,7 @@ class GuzzleRetryMiddlewareTest extends TestCase
         $client = new Client([
             'handler' => $stack,
 
-            // set some defaults in Guzzle..
+            // set some defaults in Guzzle...
             'default_retry_multiplier' => 0,
             'on_retry_callback'        => function ($attemptNumber, $delay, &$request, &$options) {
                 $request = $request->withHeader('TestHeader', 'GoodHeader');
@@ -1005,7 +1005,7 @@ class GuzzleRetryMiddlewareTest extends TestCase
         $responses = [
             new Response(
                 429,
-                ['Retry-After' => (new DateTimeImmutable())->modify('+2 seconds')->format(DateTime::ISO8601)],
+                ['Retry-After' => (new DateTimeImmutable())->modify('+2 seconds')->format(DateTime::ATOM)],
                 'Wait'
             ),
             new Response(200, [], 'Good')
@@ -1013,7 +1013,7 @@ class GuzzleRetryMiddlewareTest extends TestCase
 
         $stack = HandlerStack::create(new MockHandler($responses));
         $stack->push(GuzzleRetryMiddleware::factory([
-            'retry_after_date_format' => DateTime::ISO8601,
+            'retry_after_date_format' => DateTime::ATOM,
             'on_retry_callback' => function ($numRetries, $delay) use (&$calculatedDelay) {
                 $calculatedDelay = $delay;
             }

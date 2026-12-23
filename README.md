@@ -304,7 +304,7 @@ $response = $client->get('/some/path');
 
 ### Enabling or disabling per-request
 
-Suppose that you have setup default retry options as follows:
+Suppose that you have configured default retry options as follows:
 
 ```php
 $stack = \GuzzleHttp\Stack::create();
@@ -384,7 +384,6 @@ possibility of that.
 client will interpret this value as an integer and subsequently timeout  
 for a very, very long time.
 
-
 ### Setting a maximum allowable timeout value
 
 If you want the client to not accept timeout values greater than a certain
@@ -392,7 +391,7 @@ value, set the `max_allowable_timeout_secs` option. This will return a static
 number once the timeout reaches a specified length regardless if it is calculated
 using the default backoff algorithm or returned from the server via the `Retry-After` header.
 
-By default, this value is `null`, which means there is no limit.
+By default, this value is 30 minutes, which is 
 
 ```php
 // Set the maximum allowable timeout
