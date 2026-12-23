@@ -4,6 +4,10 @@ All Notable changes to `guzzle_retry_middleware` will be documented in this file
 
 Updates should follow the [Keep a CHANGELOG](http://keepachangelog.com/) principles.
 
+## UNRELASED
+### Added
+- PHP 8.6 GitHub build
+
 ## [3.1] - 2026-12-23
 ### Added
 - New `retry_on_connection_issue` option for retrying connection and network exceptions
@@ -16,7 +20,7 @@ Updates should follow the [Keep a CHANGELOG](http://keepachangelog.com/) princip
 - Some constant and variable names for better clarity
 ### Removed
 - Dev dependency on `nesbot/carbon` library (security vulnerability breaks builds for older PHP versions)
-## Fixed
+### Fixed
 - Retry configuration and counters are now isolated between middleware instances
 - BEHAVIOR CHANGE: When `default_retry_multiplier` was a callback, it ran twice on every request, regardless of 
   whether the request was retried or not.
