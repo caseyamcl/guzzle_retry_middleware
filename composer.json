@@ -23,7 +23,7 @@
     ],
     "require": {
         "php": "^7.4|^8.0",
-        "guzzlehttp/guzzle": "^8.0"
+        "guzzlehttp/guzzle": "7.19.1|^8.8.1"
     },
     "require-dev": {
         "jaschilz/php-coverage-badger": "^2.0",
