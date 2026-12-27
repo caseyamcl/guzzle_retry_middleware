@@ -4,6 +4,12 @@ All Notable changes to `guzzle_retry_middleware` will be documented in this file
 
 Updates should follow the [Keep a CHANGELOG](http://keepachangelog.com/) principles.
 
+## [2.13.1] (2026-12-27)
+### Changed
+- No changes to code; retagging for Packagist
+### Fixed
+- Dependency matrix for GitHub build
+
 ## [2.13.0] (2025-07-11)
 ### Changed
 - Delay is now set in the [options array](https://docs.guzzlephp.org/en/stable/request-options.html#delay)

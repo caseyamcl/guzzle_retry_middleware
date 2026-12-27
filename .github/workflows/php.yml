@@ -6,7 +6,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        php: ['7.4', '7.3', '7.2', '8.0', '8.1', '8.2', '8.3', '8.4']
+        php: ['7.2', '7.3', '7.4', '8.0', '8.1', '8.2', '8.3', '8.4']
     name: PHP ${{ matrix.php }}
     steps:
       - uses: actions/checkout@v4
@@ -28,7 +28,11 @@ jobs:
           path: ${{ steps.composer-cache.outputs.dir }}
           key: ${{ matrix.php }}-composer-${{ hashFiles('**/composer.lock') }}
           restore-keys: ${{ matrix.php }}-composer-
+      - name: Install lowest dependencies
+        if: matrix.php == '7.2' || matrix.php == '7.3' || matrix.php == '7.4' || matrix.php == '8.0'
+        run: composer update --prefer-lowest --prefer-stable --prefer-dist --no-progress --no-suggest
       - name: Install dependencies
+        if: matrix.php != '7.2' || matrix.php != '7.3' || matrix.php != '7.4' || matrix.php != '8.0'
         run: composer install --prefer-dist --no-progress --no-suggest
       - name: Run PHPStan
         run: composer phpstan
