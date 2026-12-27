@@ -8,6 +8,10 @@ Updates should follow the [Keep a CHANGELOG](http://keepachangelog.com/) princip
 ### Added
 - PHP 8.6 GitHub build
 
+## [3.1.1] - 2026-12-27
+### Changed
+- No changes; re-tagging for Packagist
+
 ## [3.1] - 2026-12-23
 ### Added
 - New `retry_on_connection_issue` option for retrying connection and network exceptions
